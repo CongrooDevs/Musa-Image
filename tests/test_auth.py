@@ -379,6 +379,34 @@ def test_login_guided_stale_psid_does_not_end_wait(settings, monkeypatch):
     assert {c["name"]: c["value"] for c in jar}["__Secure-1PSID"] == "fresh"
 
 
+def test_login_guided_revoked_complete_session_does_not_end_wait(settings, monkeypatch):
+    """A session Google already revoked leaves both __Secure-1PSID and __Secure-1PSIDTS in the
+    profile: the wait must go on until a new __Secure-1PSID shows up."""
+    monkeypatch.setattr(builtins, "input", _no_input)
+    settings.firefox_path = sys.executable
+    profile = settings.firefox_profile_dir
+    con = _firefox_db(profile, [("__Secure-1PSID", "revoked", ".google.com"),
+                                ("__Secure-1PSIDTS", "old-ts", ".google.com")])
+    sleeps = []
+
+    def fake_sleep(s):
+        sleeps.append(s)
+        if len(sleeps) == 3:
+            con.execute("DELETE FROM moz_cookies")
+            con.executemany("INSERT INTO moz_cookies VALUES (?, ?, ?)",
+                            [("__Secure-1PSID", "fresh", ".google.com"),
+                             ("__Secure-1PSIDTS", "ts", ".google.com")])
+            con.commit()
+
+    monkeypatch.setattr(auth.time, "sleep", fake_sleep)
+    try:
+        jar = auth.login_guided(settings, launcher=lambda f, p: None, closer=lambda p: None)
+    finally:
+        con.close()
+    assert len(sleeps) >= 3
+    assert {c["name"]: c["value"] for c in jar}["__Secure-1PSID"] == "fresh"
+
+
 def test_login_guided_new_psid_without_psidts_settles(settings, monkeypatch):
     monkeypatch.setattr(builtins, "input", _no_input)
     settings.firefox_path = sys.executable

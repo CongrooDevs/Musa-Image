@@ -207,7 +207,8 @@ def login_guided(settings: Settings, launcher=None, closer=None) -> list[dict]:
     profile = settings.firefox_profile_dir
     profile.mkdir(parents=True, exist_ok=True)
     os.chmod(profile, 0o700)
-    # A stale __Secure-1PSID from an earlier (or half-finished) login must not end the wait at once.
+    # A stale session from an earlier login (half-finished, or complete but revoked by Google) must
+    # not end the wait at once: only a __Secure-1PSID that differs from this one counts.
     old_psid = _cookie(read_firefox_cookies(profile), "__Secure-1PSID")
     (launcher or _launch_firefox)(find_firefox(settings), profile)
     print("Sign in to Gemini in the Firefox window and wait until Gemini loads; it closes by itself "
@@ -217,10 +218,10 @@ def login_guided(settings: Settings, launcher=None, closer=None) -> list[dict]:
         new_psid_since = None
         while True:
             jar = read_firefox_cookies(profile)
-            if _has_session(jar):
-                break
             psid = _cookie(jar, "__Secure-1PSID")
             if psid and psid != old_psid:
+                if _has_session(jar):
+                    break
                 new_psid_since = new_psid_since or time.monotonic()
                 if time.monotonic() - new_psid_since >= LOGIN_SETTLE_S:
                     break  # fresh sign-in; Google did not issue __Secure-1PSIDTS to this browser
